@@ -1,78 +1,46 @@
 import SwiftUI
 
 struct DetailPanel: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var appState: AppState
     @ObservedObject var updateChecker: UpdateChecker
-    @State private var showDetails = true
-    @StateObject private var energyMonitor = EnergyHogMonitor()
+    @State private var showDetails = false
+    @ObservedObject var resourceMonitor = ResourceMonitor()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 14) {
             if let r = appState.smoothedReading {
-                flowDiagram(r)
-                    .padding(8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(.white.opacity(0.04))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
-                            )
-                    )
-
-                verdictLine(r)
-
-                // Collapsible details
-                HStack {
-                    Text("Details")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(showDetails ? 180 : 0))
+                batterySummary(r)
+                HStack(spacing: 10) {
+                    powerCard("Input", icon: "arrow.down.left", watts: r.deliveringWatts, color: .green)
+                        .help("Power supplied by the connected charger")
+                    powerCard("System", icon: "arrow.up.right", watts: r.consumptionWatts, color: .orange)
+                        .help("Power being used by the laptop right now")
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { showDetails.toggle() } }
 
-                if showDetails {
-                    VStack(spacing: 3) {
+                ResourceRings(reading: resourceMonitor.reading)
+                appMemoryList
+
+                DisclosureGroup("Battery Details", isExpanded: $showDetails) {
+                    verdictLine(r)
+                        .padding(.bottom, 4)
+
+                    VStack(spacing: 8) {
+                        if r.externalConnected {
+                            InfoRow(label: "Adapter", value: r.adapterWatts.map { "\($0)W Charger" } ?? "Connected")
+                        }
                         InfoRow(label: "Voltage", value: BatteryFormatters.formatVoltage(r.voltageVolts))
                         InfoRow(label: "Amperage", value: BatteryFormatters.formatAmperage(r.amperageAmps))
                         InfoRow(label: "Temperature", value: BatteryFormatters.formatTemperature(r.temperatureCelsius))
                         InfoRow(label: "Cycles", value: "\(r.cycleCount)")
                         InfoRow(label: "Health", value: BatteryFormatters.formatHealth(r.batteryHealth))
                     }
-                    .font(.caption)
+                    .font(.system(size: 12))
+                    .padding(.top, 6)
 
-                    // Energy-hungry apps
-                    let hogs = energyMonitor.hogs
-                    if !hogs.isEmpty {
-                        Divider()
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Using Significant Energy")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            ForEach(hogs) { hog in
-                                HStack(spacing: 6) {
-                                    if let icon = hog.icon {
-                                        Image(nsImage: icon)
-                                            .resizable()
-                                            .frame(width: 14, height: 14)
-                                    }
-                                    Text(hog.name)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                }
-                            }
-                        }
-                    }
 
-                    Spacer().frame(height: 0)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
+                .font(.system(size: 12, weight: .medium))
 
             } else {
                 Text("Battery data unavailable")
@@ -88,7 +56,7 @@ struct DetailPanel: View {
                 }
                 .buttonStyle(.plain)
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
 
                 Spacer()
 
@@ -110,77 +78,121 @@ struct DetailPanel: View {
                 }
                 .buttonStyle(.plain)
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
             }
         }
-        .padding(10)
-        .frame(width: 280)
+        .padding(16)
+        .frame(width: 320)
+        .background(colorScheme == .dark ? Color(white: 0.12) : Color(white: 0.97))
         .fixedSize(horizontal: false, vertical: true)
-        .task(id: showDetails) {
-            if showDetails { await energyMonitor.poll() }
-        }
     }
 
-    // MARK: - Flow Diagram
-
-    @ViewBuilder
-    private func flowDiagram(_ r: BatteryReading) -> some View {
-        let showCharger = r.externalConnected
-
-        Grid(horizontalSpacing: 4, verticalSpacing: 1) {
-            GridRow(alignment: .firstTextBaseline) {
-                if showCharger {
-                    flowPowerValue(icon: "bolt.fill", watts: r.deliveringWatts,
-                                   description: "Power supplied by the connected charger")
-                        .foregroundStyle(.green)
-                    flowArrow
-                }
-
-                flowValue(icon: batteryIcon(r.socPercent), value: "\(r.socPercent)%")
-                    .help("Current battery charge level")
-                flowArrow
-                flowPowerValue(icon: "cpu", watts: r.consumptionWatts,
-                               description: "Power being used by the laptop right now")
-                    .foregroundStyle(.orange)
+    private var appMemoryList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("TOP PROCESSES")
+                Spacer()
+                Text("MEMORY")
             }
-
-            GridRow {
-                if showCharger {
-                    Text(r.adapterWatts.map { "\($0)W Charger" } ?? "Charger")
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            if resourceMonitor.apps.isEmpty {
+                Text(resourceMonitor.reading.appMemoryReady ? "App memory unavailable" : "Sampling app memory…")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(resourceMonitor.apps) { app in
+                    HStack(spacing: 8) {
+                        Image(nsImage: app.icon)
+                            .resizable()
+                            .frame(width: 22, height: 22)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.name)
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Text("\(app.processes) " + (app.processes == 1 ? "process" : "processes"))
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(String(format: "%.1f%%", app.fraction * 100))
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            Text(ByteCountFormatter.string(fromByteCount: Int64(app.bytes), countStyle: .memory))
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                        }
+                        .monospacedDigit()
+                        .fixedSize()
+                    }
+                    .accessibilityElement(children: .combine)
                 }
-                Text("Battery")
-                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                Text("System")
             }
-            .font(.system(size: 9))
-            .foregroundStyle(.tertiary)
+        }
+        .help("Memory footprint reported by macOS, summed across readable processes in each app. Percentage is relative to total physical RAM, not the sum of the listed apps.")
+    }
+
+    // MARK: - Summary
+
+    private func batterySummary(_ r: BatteryReading) -> some View {
+        let time = BatteryFormatters.formatTimeRemaining(r.timeRemainingMinutes)
+        let showTime = time != "--" && (r.isCharging || !r.externalConnected)
+        return HStack(alignment: .center, spacing: 12) {
+            HStack(spacing: 9) {
+                Image(systemName: BatteryIcon.symbolName(r.socPercent,
+                    externalConnected: r.externalConnected))
+                    .font(.system(size: 25))
+                    .foregroundStyle(r.externalConnected ? Color.green : Color.primary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(r.socPercent)%")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                    Text(r.externalConnected ? "Power Adapter" : "Battery")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Battery \(r.socPercent) percent" +
+                (r.externalConnected ? ", power adapter connected" : ", on battery"))
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(r.externalConnected ? "AC Power" : "On Battery")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                Label(showTime ? time + (r.isCharging ? " to full" : " left") :
+                    (r.externalConnected ? "External power" : "Estimating…"), systemImage: "clock")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
         }
         .lineLimit(1)
-        .fixedSize()
-        .frame(maxWidth: .infinity)
     }
 
-    private func flowPowerValue(icon: String, watts: Double?, description: String) -> some View {
-        flowValue(icon: icon, value: watts.map { BatteryFormatters.formatWatts($0) } ?? "--")
-            .help(watts == nil ? "Power measurement unavailable" : description)
-    }
-
-    private func flowValue(icon: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-            Text(value)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .monospacedDigit()
+    private func powerCard(_ label: String, icon: String, watts: Double?, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(label, systemImage: icon)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(BatteryFormatters.formatWattsNumber(watts, rounded: true))
+                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Text("W")
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(colorScheme == .dark ? color :
+                (label == "Input" ? Color(red: 0.08, green: 0.48, blue: 0.25) :
+                    Color(red: 0.72, green: 0.34, blue: 0.02)))
         }
-    }
-
-    private var flowArrow: some View {
-        Image(systemName: "arrow.right")
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .accessibilityHidden(true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.primary.opacity(colorScheme == .dark ? 0.045 : 0.035),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Verdict Line
@@ -190,11 +202,6 @@ struct DetailPanel: View {
         let bottleneck = r.chargingBottleneck
         let text = BatteryFormatters.bottleneckText(bottleneck)
         let color = BatteryFormatters.bottleneckColor(bottleneck)
-        let timeText = BatteryFormatters.formatTimeRemaining(r.timeRemainingMinutes)
-
-        // Show time only when meaningful
-        let showTime = timeText != "--" && (r.isCharging || !r.externalConnected)
-
         HStack {
             if !text.isEmpty {
                 HStack(spacing: 4) {
@@ -214,24 +221,9 @@ struct DetailPanel: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if showTime {
-                Text(timeText + (r.isCharging ? " to full" : " left"))
-                    .foregroundStyle(.tertiary)
-                    .layoutPriority(1)
-            }
+
         }
         .font(.caption)
     }
 
-    // MARK: - Helpers
-
-    private func batteryIcon(_ soc: Int) -> String {
-        switch soc {
-        case 88...100: return "battery.100percent"
-        case 63...87: return "battery.75percent"
-        case 38...62: return "battery.50percent"
-        case 13...37: return "battery.25percent"
-        default: return "battery.0percent"
-        }
-    }
 }

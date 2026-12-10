@@ -1,65 +1,64 @@
-# BatteryBar
+# BatteryBar — Custom UI & Resource Monitor
 
-<img src="artwork/AppIcon.png" alt="BatteryBar app icon" width="96" height="96">
+A lightweight macOS menu bar battery and system resource monitor for Apple Silicon.
 
-BatteryBar shows charger power, system power use, and battery charge in the macOS menu bar.
-
-![BatteryBar detail panel](screenshot.png)
-
-![BatteryBar menu bar](screenshot-menubar.png)
-
-## Requirements
-
-- An Apple Silicon MacBook (M1 or later)
-- macOS 13 (Ventura) or later, including macOS 27
-
-## Install
-
-1. Download `BatteryBar.app.zip` from the [latest release](https://github.com/isolson/BatteryBar/releases/latest).
-2. Open the ZIP file and drag `BatteryBar.app` to Applications.
-3. Open BatteryBar from Applications. Its readings appear in the menu bar. Click them to open the detail panel.
-
-Version 1.0.0 has a known signing fault ([issue #3](https://github.com/isolson/BatteryBar/issues/3)). If the latest release is still 1.0.0, build from source until the signed replacement is published. Do not change macOS security settings to open that download.
+This is a customized fork of [isolson/BatteryBar](https://github.com/isolson/BatteryBar), based on upstream `v1.1.0`. The original battery sensing and power calculations are retained.
 
 ## Features
 
-- Live charger wattage, system power use, and battery percentage
-- Charging estimates and possible charger, cable, or temperature limits
-- Voltage, current, temperature, cycle count, health, and time remaining
-- Apps with high CPU use, as an estimate of energy use
-- An update link when a newer GitHub release is available
-- Polling that pauses during sleep and resumes on wake
-- Crash recovery with a limit on repeated restarts
+- Native battery symbol and percentage in the menu bar, with a bolt when external power is connected.
+- Card-style popover with charger input and system power consumption.
+- Circular CPU, GPU and memory utilization indicators.
+- Top five apps ranked by memory footprint, with total-RAM percentage, MB/GB and grouped subprocess counts.
+- Collapsible Battery Details: health, temperature, voltage, amperage, cycle count, charging advice and adapter information.
+- Light/dark appearance and 1×/2× menu bar image representations.
+- Resource sampling every five seconds while the popover is open; sampling stops when it closes.
+- Original battery history, sleep/wake handling and bounded crash recovery.
 
-Measurements depend on the Mac and macOS version. Missing temperature or health values show **Unavailable**. Missing power values show **--** in the menu and power diagram. Charging advice is an estimate.
+No administrator privileges, privileged helper or third-party runtime packages are required for resource sampling.
 
-## Build from source
+## Build and run
 
-Install Xcode Command Line Tools with `xcode-select --install`, then run:
+Tested on macOS 26 with Apple Silicon. The build retains the upstream macOS 13 deployment target; older macOS versions have not been validated for this fork.
 
-```bash
-git clone https://github.com/isolson/BatteryBar.git
+Install Xcode or its Command Line Tools, then:
+
+```sh
+git clone https://github.com/zyunkai127-oss/BatteryBar.git
 cd BatteryBar
-make build   # Create BatteryBar.app for local use
-make run     # Build and open the app
-make install # Replace the app in /Applications; quit that copy first
-make test    # Run the tests
+make build
+open BatteryBar.app
 ```
 
-Local builds use an ad hoc signature for use on your Mac. Public downloads use Developer ID signing and Apple's notarization service. See the [release guide](docs/releasing.md).
+Quit an existing BatteryBar instance before installing a replacement. Preserve a backup of the existing app. `make install` installs into `/Applications`; review [the installer](scripts/install.sh) first.
 
-## How it works
+Local builds use ad hoc signing with Hardened Runtime. This fork does not currently provide a Developer ID-signed, notarized custom release. Keep macOS security protections enabled. Upstream release downloads contain the upstream UI, not these customizations.
 
-BatteryBar reads the IOKit `AppleSmartBattery` registry every five seconds. It uses `SystemPowerIn` for charger input and voltage × current for battery power. On AC power, system use is charger input minus battery charging power. On battery power, it is battery discharge power.
+## Measurements and limitations
 
-Health uses the reported full-charge capacity divided by design capacity. BatteryBar reads these values from the top-level registry fields or the nested `BatteryData` fields.
+- **Battery power:** upstream IOKit `AppleSmartBattery` readings and existing calculations are unchanged. Readings depend on hardware and macOS support.
+- **CPU:** changes in `host_statistics(HOST_CPU_LOAD_INFO)` ticks, normalized across all CPU cores to 0–100%.
+- **GPU:** utilization reported by `IOAccelerator` driver statistics. Driver keys are not a stable cross-version interface; unsupported readings display a dash.
+- **System memory:** active, inactive, speculative, wired and compressed pages, less purgeable and file-backed pages, divided by physical memory. This is a usage indicator, not Memory Pressure. It has not been established as an exact match for Activity Monitor's Memory Used on every macOS release.
+- **App memory:** macOS `ri_phys_footprint`, summed across readable processes attributed to the same outermost app bundle. Percentages use total physical RAM as the denominator. The five listed apps do not account for all system memory, and these grouped footprint values are not directly additive with the system memory indicator. Unreadable or unattributable processes are omitted.
 
-Temperature also falls back to `BatteryData.Temperature` on child `AppleSmartBatteryPack` entries. These values are hundredths of a degree Celsius. If the aggregate value is absent and multiple packs report a temperature, BatteryBar shows the highest one.
+The app table displays memory usage, not per-app power estimates. Missing measurements are shown as unavailable rather than fabricated zeroes.
 
-Battery polling uses no command processes. The energy estimate runs `ps` in the background with a time limit. Crash recovery uses a shell watcher and stops after three repeated restarts within a minute or if it cannot save its restart count. There are no third-party runtime packages. History is stored in `~/Library/Application Support/BatteryBar/history.json`.
+The inherited update link still checks upstream BatteryBar releases; installing an upstream release replaces this fork's UI.
 
-If history contains damaged records, BatteryBar recovers valid records and keeps a copy of the original file. If it cannot keep that copy, it stops automatic history saves to protect the original.
+## Verification
 
-## License
+```sh
+make test       # Original tests plus resource sampling/grouping tests
+make ui-test    # Light/dark snapshots, live hardware checks and sampler lifecycle checks
+make verify    # App bundle and signature checks after building
+```
 
-MIT
+`make ui-test` is a machine-dependent smoke test for supported Apple Silicon Macs. It briefly allocates 64 MiB to check process footprint reporting, samples live counters, and writes previews under `.build/ui-previews/`. Unsupported hardware measurements can cause its assertions to fail. Those previews are local artifacts and are not published in this repository.
+
+The native Details interface was also checked interactively. Physical AC switching, logout/reboot and hardware power-meter calibration have not been tested.
+
+## Attribution and license
+
+- Original BatteryBar: [isolson/BatteryBar](https://github.com/isolson/BatteryBar), MIT. See [LICENSE](LICENSE).
+- Resource sampling approaches reference [Stats](https://github.com/exelban/stats) and [wtop](https://github.com/abizer/wtop), both MIT. Pinned revisions and complete notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which is also bundled with local builds.

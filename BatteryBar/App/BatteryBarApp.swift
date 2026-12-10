@@ -3,8 +3,9 @@ import SwiftUI
 import Combine
 
 @MainActor
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let appState = AppState()
+    let resourceMonitor = ResourceMonitor()
     let updateChecker = UpdateChecker()
 
     private var statusItem: NSStatusItem!
@@ -21,9 +22,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         popover = NSPopover()
         popover.behavior = .transient
+        popover.delegate = self
         let checker = updateChecker
         let panelController = NSHostingController(
-            rootView: DetailPanel(appState: appState, updateChecker: updateChecker)
+            rootView: DetailPanel(appState: appState, updateChecker: updateChecker, resourceMonitor: resourceMonitor)
                 .task { await checker.checkIfNeeded() }
         )
 
@@ -56,12 +58,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            resourceMonitor.start()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
     }
 
+    func popoverDidClose(_ notification: Notification) {
+        resourceMonitor.stop()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        resourceMonitor.stop()
         CrashGuard.markCleanExit()
         appState.prepareForTermination()
     }

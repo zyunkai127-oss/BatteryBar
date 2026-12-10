@@ -2,6 +2,7 @@
 struct TestRunner {
     @MainActor
     static func main() async throws {
+        ResourceMonitorTests.runAll()
         CrashGuardTests.runAll()
         TextLengthTests.runAll()
         try await BatteryServiceTests.runAll()

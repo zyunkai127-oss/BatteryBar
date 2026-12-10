@@ -4,3 +4,6 @@
 BatteryBar.app/
 *.zip
 dist/
+
+# Local installation and rollback notes can contain machine-specific paths.
+CUSTOMIZATION.md

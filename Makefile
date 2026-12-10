@@ -10,16 +10,17 @@ ICON := .build/BatteryBar.icns
 
 export SIGNING_IDENTITY NOTARY_PROFILE NOTARY_KEYCHAIN RELEASE_TAG REQUIRE_LAYERED_ICON
 
-.PHONY: build run clean install release test verify
+.PHONY: build run clean install release test verify ui-test
 
-build: $(BINARY) $(PLIST) $(ICON)
+build: $(BINARY) $(PLIST) $(ICON) THIRD_PARTY_NOTICES.md
 	@rm -rf $(APP_BUNDLE)
 	@mkdir -p $(APP_BUNDLE)/Contents/MacOS $(APP_BUNDLE)/Contents/Resources
 	@cp $(PLIST) $(APP_BUNDLE)/Contents/Info.plist
 	@cp $(BINARY) $(APP_BUNDLE)/Contents/MacOS/BatteryBar
 	@cp $(ICON) $(APP_BUNDLE)/Contents/Resources/BatteryBar.icns
+	@cp THIRD_PARTY_NOTICES.md $(APP_BUNDLE)/Contents/Resources/THIRD_PARTY_NOTICES.md
 	@bash scripts/add-layered-icon.sh $(APP_BUNDLE)
-	codesign --force --sign - $(APP_BUNDLE)
+	codesign --force --options runtime --sign - $(APP_BUNDLE)
 	@bash scripts/verify-app.sh $(APP_BUNDLE)
 	@echo "Built $(APP_BUNDLE) for local use"
 
@@ -51,3 +52,10 @@ install: build
 
 release:
 	@bash scripts/release.sh
+
+# UI snapshots use synthetic readings; --live verifies the unchanged IOKit polling.
+ui-test:
+	@mkdir -p .build
+	xcrun swiftc -parse-as-library $(FRAMEWORKS) \
+		-target $(TARGET) -sdk $(SDK) $(filter-out BatteryBar/App/%, $(SOURCES)) scripts/ui-smoke.swift -o .build/ui-smoke
+	@.build/ui-smoke .build/ui-previews --live
