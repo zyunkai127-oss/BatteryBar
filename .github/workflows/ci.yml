@@ -38,6 +38,14 @@ jobs:
           path: .build/layered-icon/
           if-no-files-found: error
 
+      - name: Build and render synthetic UI checks
+        if: matrix.os == 'macos-26'
+        run: |
+          xcrun swiftc -parse-as-library -framework SwiftUI -framework Charts -framework IOKit -framework Combine -framework AppKit \
+            -target arm64-apple-macosx13.0 -sdk "$(xcrun --show-sdk-path)" \
+            BatteryBar/Model/*.swift BatteryBar/View/*.swift BatteryBar/Utility/*.swift scripts/ui-smoke.swift -o .build/ui-smoke
+          .build/ui-smoke .build/ui-previews
+          ditto -c -k --keepParent .build/ui-smoke BatteryBar-ui-check.zip
       - name: Archive local app build
         if: matrix.os == 'macos-26'
         run: ditto -c -k --sequesterRsrc --keepParent BatteryBar.app BatteryBar-local-build.zip
@@ -46,5 +54,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: BatteryBar-macos26-local-build
-          path: BatteryBar-local-build.zip
+          path: |
+            BatteryBar-local-build.zip
+            BatteryBar-ui-check.zip
           if-no-files-found: error
