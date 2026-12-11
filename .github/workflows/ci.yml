@@ -37,3 +37,14 @@ jobs:
           name: BatteryBar-layered-icon
           path: .build/layered-icon/
           if-no-files-found: error
+
+      - name: Archive local app build
+        if: matrix.os == 'macos-26'
+        run: ditto -c -k --sequesterRsrc --keepParent BatteryBar.app BatteryBar-local-build.zip
+      - name: Save local app build
+        if: matrix.os == 'macos-26'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: BatteryBar-macos26-local-build
+          path: BatteryBar-local-build.zip
+          if-no-files-found: error

@@ -160,10 +160,13 @@ struct DetailPanel: View {
                 (r.externalConnected ? ", power adapter connected" : ", on battery"))
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 5) {
-                Text(r.externalConnected ? "AC Power" : "On Battery")
+                // ExternalConnected identifies an external supply, not its upstream energy source.
+                Text(r.externalConnected ? "External Power" : "On Battery")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .help("External power may come from a charger, dock or power bank.")
                 Label(showTime ? time + (r.isCharging ? " to full" : " left") :
-                    (r.externalConnected ? "External power" : "Estimating…"), systemImage: "clock")
+                    (r.externalConnected ? "Connected" : "Estimating…"),
+                    systemImage: showTime || !r.externalConnected ? "clock" : "powerplug")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
